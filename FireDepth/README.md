@@ -3,9 +3,15 @@
 Runs on the laptop next to the watch tower camera, without ROS. YOLO finds lit and unlit candles and Depth Anything 3
 (`DA3METRIC-LARGE`) measures how far away they are. The robot runs only the YOLO part, see `FireVision/`.
 
-Both models run in parallel on the same frame, so a distance always comes from that frame's depth map. If depth fails
-or isn't ready within `--max-depth-age` seconds (0.5 by default), that frame's distances and positions are null; an
-older depth map is never reused. Each distance is the median depth of the middle of the box.
+Both models run in parallel on the same frame, so a distance always comes from that frame's depth map. Each distance
+is the median depth of the middle of the box.
+
+The `--max-depth-age` timer (0.5 s by default) starts when the frame's last JPEG byte arrives in WSL, on
+`time.monotonic`. It covers decoding, waiting for the main loop, undistortion, YOLO, depth and computing positions. It
+leaves out the camera exposure, JPEG encoding on Windows and the trip over TCP, because the Windows clock can't be
+compared with the WSL one. If depth fails, or the measurement isn't finished in time, that frame still gets its
+detections and a target (the lowest lit candle), but its distances and positions are null. A frame that is already too
+old gets no depth run at all. An older depth map is never reused.
 
 ## Setup and running
 

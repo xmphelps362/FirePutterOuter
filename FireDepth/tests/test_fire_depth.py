@@ -1,8 +1,9 @@
 """python -m pytest FireDepth/tests (needs numpy, opencv and pyyaml, not the models)."""
+import concurrent.futures
 import json
 import math
 import sys
-import time
+import threading
 from pathlib import Path
 
 import cv2
@@ -13,14 +14,36 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "FireVision" / "tests"))
 from fire_depth import (Detection, FireDepth, FrameResult, box_depth, camera_point,  # noqa: E402
                         nearest_lit_candle)
+import fire_depth as fire_depth_module  # noqa: E402
 from fire_vision import load_calibration  # noqa: E402
 from test_fire_vision import CAMERA_MATRIX, DISTORTION, write_calibration  # noqa: E402
 
 CAMERA = np.array([[500.0, 0, 320], [0, 500, 240], [0, 0, 1]])
 
 
+class FakeClock:
+    def __init__(self):
+        self.now, self._lock = 100.0, threading.Lock()
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        with self._lock:
+            self.now += seconds
+
+
 class CenterCandleDetector:
+    """Takes yolo_seconds on the clock, after fire_depth's depth job is done when wait_for_depth_of is set."""
+
+    def __init__(self, clock=None, yolo_seconds=0.0):
+        self.clock, self.yolo_seconds, self.wait_for_depth_of = clock, yolo_seconds, None
+
     def detect(self, frame, frame_id, timestamp=None):
+        if self.wait_for_depth_of is not None:
+            assert concurrent.futures.wait([self.wait_for_depth_of._depth_job], 5).done
+        if self.clock is not None:
+            self.clock.advance(self.yolo_seconds)
         return FrameResult(frame_id, 0.0, frame.shape[1], frame.shape[0],
                            [Detection("lit_candle", 0.9, (300, 220, 340, 260))])
 
@@ -28,14 +51,26 @@ class CenterCandleDetector:
 class FakeDepth:
     """Each frame's true depth is its pixel value / 10, so a depth map from another frame shows up."""
 
-    def __init__(self, delay=0.0):
-        self.delay, self.fail = delay, False
+    def __init__(self, clock=None, depth_seconds=0.0, release=None):
+        self.clock, self.depth_seconds, self.release = clock, depth_seconds, release
+        self.fail, self.calls = False, 0
 
     def estimate_meters(self, frame, focal_length_per_width):
-        time.sleep(self.delay)
+        self.calls += 1
+        if self.release is not None:
+            assert self.release.wait(5)
+        if self.clock is not None:
+            self.clock.advance(self.depth_seconds)
         if self.fail:
             raise RuntimeError("depth failed")
         return np.full(frame.shape[:2], frame[0, 0, 0] / 10, np.float32)
+
+
+def assert_no_depth_but_detections(measurement):
+    assert measurement.depth_meters is None and measurement.positions == [None]
+    result = json.loads(measurement.to_json())
+    assert result["target"] == 0 and result["detections"][0]["distance"] is None
+    assert result["detections"][0]["position"] is None
 
 
 def frame(depth_meters):
@@ -65,34 +100,75 @@ def test_nearest_lit_candle_uses_straight_line_distance():
     assert nearest_lit_candle([unlit], [(0, 0, 0.3)]) is None
 
 
-def test_moving_camera_gets_each_frames_own_depth():
-    fire_depth = FireDepth(CenterCandleDetector(), FakeDepth(delay=0.01))
+
+def test_fresh_depth_gives_each_frame_its_own_positions():
+    clock = FakeClock()
+    fire_depth = FireDepth(CenterCandleDetector(clock, 0.02), FakeDepth(clock, 0.05), clock=clock)
     for meters in (1.0, 2.5, 0.8, 3.0):
         assert fire_depth.measure(frame(meters), 0).positions[0][2] == pytest.approx(meters)
 
 
-def test_late_depth_is_dropped_and_never_reused():
-    depth = FakeDepth(delay=0.3)
-    fire_depth = FireDepth(CenterCandleDetector(), depth, max_depth_age=0.1)
-    late = fire_depth.measure(frame(1.0), 0)
-    assert late.depth_meters is None and late.positions == [None]
-    assert fire_depth.measure(frame(2.0), 1).positions == [None]  # frame 0's depth is still running
-    time.sleep(0.3)
-    depth.delay = 0.0
+def test_depth_finished_after_the_deadline_is_rejected_even_when_yolo_is_slower():
+    clock = FakeClock()
+    detector = CenterCandleDetector(clock, 0.25)
+    fire_depth = FireDepth(detector, FakeDepth(clock, 0.10), max_depth_age=0.03, clock=clock)
+    detector.wait_for_depth_of = fire_depth
+    assert_no_depth_but_detections(fire_depth.measure(frame(1.0), 0))
+
+
+def test_prompt_depth_is_rejected_when_the_measurement_expires():
+    clock = FakeClock()
+    detector = CenterCandleDetector(clock, 0.05)
+    fire_depth = FireDepth(detector, FakeDepth(clock, 0.01), max_depth_age=0.03, clock=clock)
+    detector.wait_for_depth_of = fire_depth
+    assert_no_depth_but_detections(fire_depth.measure(frame(1.0), 0))
+
+
+def test_measurement_that_expires_while_computing_positions_is_rejected(monkeypatch):
+    clock = FakeClock()
+    fire_depth = FireDepth(CenterCandleDetector(clock), FakeDepth(clock), max_depth_age=0.03, clock=clock)
+    slow_box_depth = fire_depth_module.box_depth
+
+    def box_depth_taking_50_ms(detection, depth_meters):
+        clock.advance(0.05)
+        return slow_box_depth(detection, depth_meters)
+
+    monkeypatch.setattr(fire_depth_module, "box_depth", box_depth_taking_50_ms)
+    assert_no_depth_but_detections(fire_depth.measure(frame(1.0), 0))
+
+
+def test_frame_older_than_the_limit_gets_no_depth():
+    clock = FakeClock()
+    depth = FakeDepth(clock)
+    fire_depth = FireDepth(CenterCandleDetector(clock), depth, max_depth_age=0.5, clock=clock)
+    assert_no_depth_but_detections(fire_depth.measure(frame(1.0), 0, arrived_at=clock() - 0.6))
+    assert depth.calls == 0
+    assert fire_depth.measure(frame(2.0), 1, arrived_at=clock()).positions[0][2] == pytest.approx(2.0)
+
+
+def test_processing_resumes_after_a_delayed_job_without_reusing_it():
+    clock, release = FakeClock(), threading.Event()
+    depth = FakeDepth(clock, release=release)
+    fire_depth = FireDepth(CenterCandleDetector(clock), depth, max_depth_age=0.05, clock=clock)
+    assert_no_depth_but_detections(fire_depth.measure(frame(1.0), 0))
+    assert_no_depth_but_detections(fire_depth.measure(frame(2.0), 1))  # frame 0's depth is still running
+    assert depth.calls == 1
+    release.set()
+    fire_depth._depth_job.result(5)
     assert fire_depth.measure(frame(3.0), 2).positions[0][2] == pytest.approx(3.0)
 
 
 def test_repeated_failures_never_reuse_the_last_depth():
-    depth = FakeDepth()
-    fire_depth = FireDepth(CenterCandleDetector(), depth)
+    clock = FakeClock()
+    depth = FakeDepth(clock)
+    fire_depth = FireDepth(CenterCandleDetector(clock), depth, clock=clock)
     assert fire_depth.measure(frame(1.0), 0).positions[0][2] == pytest.approx(1.0)
     depth.fail = True
     for frame_id in range(1, 4):
-        measurement = fire_depth.measure(frame(2.0), frame_id)
-        assert measurement.depth_meters is None and measurement.positions == [None]
-        assert json.loads(measurement.to_json())["detections"][0]["distance"] is None
+        assert_no_depth_but_detections(fire_depth.measure(frame(2.0), frame_id))
     depth.fail = False
     assert fire_depth.measure(frame(2.0), 4).positions[0][2] == pytest.approx(2.0)
+
 
 
 @pytest.mark.parametrize("true_point", [(0.0, 0.0, 2.0), (1.0, 0.7, 2.0), (-1.1, -0.8, 2.0)])

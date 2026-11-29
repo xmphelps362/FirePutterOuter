@@ -61,7 +61,7 @@ def main() -> None:
             cv2.imwrite(depth_path, to_depth_millimeters(depth_meters))
             print(f"Saved {depth_path}")
 
-        frame_bgr = webcam.take_newest_frame()
+        frame_bgr, _ = webcam.take_newest_frame()
         if frame_bgr is None:
             continue
         depth_meters = depth_estimator.estimate_meters(frame_bgr, focal_length_per_width)

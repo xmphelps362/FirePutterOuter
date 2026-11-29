@@ -31,8 +31,8 @@ WSL2 cannot see USB webcams (there is no `/dev/video*`). The workaround:
 ## Depth model (watch tower only)
 - **Depth Anything 3** `DA3METRIC-LARGE` (`DepthCode/depth_estimator.py`) runs in `Setup/.venv`. Its depth scales with
   the focal length: from the calibration YAML, otherwise from `--horizontal-fov-degrees`.
-- YOLO and depth run in parallel on the same frame. Depth that fails or is later than `--max-depth-age` is dropped, never
-  reused for a later frame.
+- YOLO and depth run in parallel on the same frame. A frame not fully measured within `--max-depth-age` of arriving in
+  WSL gets no distances. Depth is never reused for a later frame.
 - Images are undistorted before both models when there is a calibration (`FireDepth/calibrate_camera.py`).
 - MoGe-2 was tried for running depth on the Jetson; it was dropped because the robot doesn't need depth.
 

@@ -33,7 +33,7 @@ def main() -> None:
             return
         if key == ENTER_KEY and len(image_corners) >= MIN_VIEWS:
             break
-        frame_bgr = webcam.take_newest_frame()
+        frame_bgr, _ = webcam.take_newest_frame()
         if frame_bgr is None:
             continue
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)

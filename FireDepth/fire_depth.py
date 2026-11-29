@@ -61,16 +61,18 @@ class Measurement:
 
 
 class FireDepth:
-    """YOLO and depth run in parallel on the same rectified frame. A depth map that isn't ready within
-    max_depth_age seconds of the frame is dropped, never reused for a later frame."""
+    """YOLO and depth run in parallel on the same rectified frame. Positions are returned only if the whole
+    measurement, depth included, is done within max_depth_age seconds of arrived_at; otherwise that frame gets no
+    depth. A depth map is never reused for a later frame."""
 
     def __init__(self, fire_detector, depth_estimator, rectifier: Rectifier | None = None,
-                 horizontal_fov_degrees: float = 65.0, max_depth_age: float = 0.5) -> None:
+                 horizontal_fov_degrees: float = 65.0, max_depth_age: float = 0.5, clock=time.monotonic) -> None:
         self._fire_detector = fire_detector
         self._depth_estimator = depth_estimator
         self._rectifier = rectifier
         self._focal_length_per_width = focal_length_per_image_width(horizontal_fov_degrees)
         self._max_depth_age = max_depth_age
+        self._clock = clock
         self._depth_thread = concurrent.futures.ThreadPoolExecutor(1)
         self._depth_job: concurrent.futures.Future | None = None
 
@@ -80,8 +82,11 @@ class FireDepth:
         focal = self._focal_length_per_width * width
         return np.array([[focal, 0, width / 2], [0, focal, height / 2], [0, 0, 1]])
 
-    def measure(self, frame_bgr: np.ndarray, frame_id: int, timestamp: float | None = None) -> Measurement:
-        captured_at = time.monotonic()
+    def measure(self, frame_bgr: np.ndarray, frame_id: int, arrived_at: float | None = None,
+                timestamp: float | None = None) -> Measurement:
+        """arrived_at is when the frame arrived, on the same clock (time.monotonic by default); it defaults to now.
+        timestamp is the wall-clock time reported in the JSON."""
+        deadline = (self._clock() if arrived_at is None else arrived_at) + self._max_depth_age
         if self._rectifier is not None:
             frame_bgr = self._rectifier.rectify(frame_bgr)
         height, width = frame_bgr.shape[:2]
@@ -89,20 +94,22 @@ class FireDepth:
 
         # While an older frame's depth is still running, this frame gets none.
         depth_job = None
-        if self._depth_job is None or self._depth_job.done():
+        if self._clock() < deadline and (self._depth_job is None or self._depth_job.done()):
             depth_job = self._depth_job = self._depth_thread.submit(
                 self._depth_estimator.estimate_meters, frame_bgr, camera_matrix[0, 0] / width)
         fires = self._fire_detector.detect(frame_bgr, frame_id, timestamp)
-
-        depth_meters = None
-        if depth_job is not None:
-            try:
-                depth_meters = depth_job.result(max(0.0, captured_at + self._max_depth_age - time.monotonic()))
-            except concurrent.futures.TimeoutError:
-                pass
-            except Exception:
-                traceback.print_exc()
-        if depth_meters is None:
-            return Measurement(frame_bgr, fires, None, [None] * len(fires.detections))
+        no_depth = Measurement(frame_bgr, fires, None, [None] * len(fires.detections))
+        if depth_job is None:
+            return no_depth
+        try:
+            depth_meters = depth_job.result(max(0.0, deadline - self._clock()))
+        except concurrent.futures.TimeoutError:
+            return no_depth
+        except Exception:
+            traceback.print_exc()
+            return no_depth
+        # result(0) still returns depth that finished late, so the deadline is checked here.
+        if self._clock() > deadline:
+            return no_depth
         positions = [camera_point(fire, box_depth(fire, depth_meters), camera_matrix) for fire in fires.detections]
-        return Measurement(frame_bgr, fires, depth_meters, positions)
+        return Measurement(frame_bgr, fires, depth_meters, positions) if self._clock() <= deadline else no_depth

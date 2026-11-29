@@ -33,7 +33,7 @@ def main() -> None:
     parser.add_argument("--calibration", help="YAML from calibrate_camera.py. Without it, --horizontal-fov-degrees.")
     parser.add_argument("--horizontal-fov-degrees", type=float, default=65.0)
     parser.add_argument("--processing-resolution", type=int, default=392, help="Lower is faster. Multiple of 14.")
-    parser.add_argument("--max-depth-age", type=float, default=0.5, help="Seconds before a depth map is too late.")
+    parser.add_argument("--max-depth-age", type=float, default=0.5, help="Seconds from a frame arriving in WSL until its depth is too late.")
     parser.add_argument("--max-display-meters", type=float, default=4.0)
     arguments = parser.parse_args()
 
@@ -46,10 +46,10 @@ def main() -> None:
     print("Esc to quit.")
     frame_id, previous_frame_time = 0, time.monotonic()
     while webcam.is_streaming() and cv2.waitKey(1) != ESCAPE_KEY:
-        frame_bgr = webcam.take_newest_frame()
+        frame_bgr, arrived_at = webcam.take_newest_frame()
         if frame_bgr is None:
             continue
-        measurement = fire_depth.measure(frame_bgr, frame_id)
+        measurement = fire_depth.measure(frame_bgr, frame_id, arrived_at)
         frame_id += 1
         print(measurement.to_json(), flush=True)
 
