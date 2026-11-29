@@ -2,9 +2,10 @@
 
 ## Goal
 A **TurtleBot 3** team project (FirePutterOuter): find lit and unlit tealights with YOLO and measure how far away they
-are with the monocular depth model **MoGe-2 ViT-S**. The same code runs on my laptop webcam and on the robot's
-**Jetson Xavier NX**, for a camera on the robot and a fixed "watch tower" camera. My lab group writes the driving code;
-this repo supplies detection, distances and positions.
+are. There are two pipelines. My lab group writes the driving code; this repo supplies detections, bearings and
+distances.
+- **Watch tower** (`FireDepth/`, a laptop, no ROS): YOLO plus **Depth Anything 3** (`DA3METRIC-LARGE`) for distances.
+- **Robot** (`FireVision/`, the Jetson Xavier NX, ROS 1 Noetic node): YOLO only, publishing bearings.
 
 ## My preferences (please follow these)
 - **Keep code as short as possible.** Cut bloat aggressively and don't add features "for later."
@@ -17,7 +18,7 @@ this repo supplies detection, distances and positions.
   - `Setup/setup_env.sh` builds `Setup/.venv` with `uv` (no sudo): PyTorch, ONNX Runtime GPU, Ultralytics, OpenCV.
   - OpenCV's window needs `libsm6 libice6`; the script warns if they're missing. Windows open through WSLg.
 - **Jetson:** Xavier NX on **JetPack 5.1** (Ubuntu 20.04, **Python 3.8**, Volta GPU, TensorRT 8.5) with **ROS 1
-  Noetic**, as in the course labs. `FireDepth/setup_jetson.sh` sets it up.
+  Noetic**, as in the course labs. `FireVision/setup_jetson.sh` sets it up. It runs YOLO only.
 
 ## Key constraint: the laptop webcam
 WSL2 cannot see USB webcams (there is no `/dev/video*`). The workaround:
@@ -27,24 +28,24 @@ WSL2 cannot see USB webcams (there is no `/dev/video*`). The workaround:
   is needed. Windows Python needs `opencv-python`.
 - **Avoided option:** `usbipd` passthrough. It needs an admin install, and the WSL kernel usually lacks the UVC driver.
 
-## Depth model
-- **MoGe-2 ViT-S** (35M parameters, MIT) runs from Microsoft's ONNX export through ONNX Runtime, so it works on the
-  Jetson's Python 3.8. `DepthCode/moge_depth.py` downloads it (140 MB) on first use.
-- The ONNX model leaves out MoGe's post-processing, so `moge_depth.py` redoes it: fit the z shift (and the focal length
-  when there's no calibration), then scale to meters. It matches MoGe's PyTorch `infer()` exactly.
-- Without a calibrated camera, MoGe estimates the focal length itself.
-- `DepthCode/export_moge.py` makes a fixed 640x480 export, which the Jetson can run with TensorRT FP16.
-- **Rejected: Depth Anything 3.** `DA3METRIC-LARGE` ran at about 15 fps on the laptop, but it needs Python 3.9+ (JetPack
-  5.1 has 3.8), relies on bfloat16 (Volta has none) and would manage about 1 fps on the Xavier NX.
+## Depth model (watch tower only)
+- **Depth Anything 3** `DA3METRIC-LARGE` (`DepthCode/depth_estimator.py`) runs in `Setup/.venv`. Its depth scales with
+  the focal length: from the calibration YAML, otherwise from `--horizontal-fov-degrees`.
+- YOLO and depth run in parallel on the same frame. A frame not fully measured within `--max-depth-age` of arriving in
+  WSL gets no distances. Depth is never reused for a later frame.
+- Images are undistorted before both models when there is a calibration (`FireDepth/calibrate_camera.py`).
+- MoGe-2 was tried for running depth on the Jetson; it was dropped because the robot doesn't need depth.
 
 ## How to run
 - **Laptop:** `Setup/.venv/bin/python FireDepth/fire_depth_view.py` (boxes and distances) or
   `Setup/.venv/bin/python DepthCode/live_view.py` (depth only; **S** saves a 16-bit PNG in millimeters, 0 = no depth).
   Esc quits.
-- **Jetson:** see `FireDepth/README.md` (`roslaunch fire_depth fire_depth.launch`).
+- **Jetson:** see `FireVision/README.md` (`roslaunch fire_vision fire_vision.launch`).
 - **Troubleshooting:** "No frames from camera 0." means another app is using the camera or the index is wrong.
   "Address already in use" means an old viewer is still running.
 
 ## Open items
-- **Accuracy:** calibrate each webcam (checkerboard + `camera_calibration`) and pass `camera_info_url`.
-- **Jetson:** nothing has run on it yet: ROS, usb_cam, ONNX Runtime's TensorRT support and frame rates are unverified.
+- **Independent test set:** the YOLO test set was used to choose the model. Tune on validation data and report
+  precision, recall and false positives on fresh recordings (robot and tower views, lighting, no-candle scenes).
+- **Hardware check:** measure distance error, latency and how often depth is dropped on the real tower and robot.
+- **Jetson:** nothing has run on it yet: ROS, usb_cam and YOLO frame rates are unverified.
