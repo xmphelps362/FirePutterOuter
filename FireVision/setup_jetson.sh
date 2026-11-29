@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-time setup on the Jetson Xavier NX (JetPack 5.1: Ubuntu 20.04, Python 3.8) for the ROS 1 Noetic fire_depth node.
-#   bash FireDepth/setup_jetson.sh
+# One-time setup on the Jetson Xavier NX (JetPack 5.1: Ubuntu 20.04, Python 3.8) for the ROS 1 Noetic fire_vision node.
+#   bash FireVision/setup_jetson.sh
 # Needs internet and sudo. Safe to run again.
 set -euo pipefail
 
@@ -19,30 +19,29 @@ if ! dpkg -s ros-apt-source >/dev/null 2>&1; then
     sudo dpkg -i /tmp/ros-apt-source.deb
 fi
 
-# YOLO's venv (YoloFire/jetson/.venv) has the Jetson torch and ONNX Runtime; the node runs in it too.
+# YOLO's venv (YoloFire/jetson/.venv) has the Jetson torch; the node runs in it too.
 bash "$REPO_DIR/YoloFire/jetson/setup_jetson.sh"
 
-sudo apt-get install -y ros-noetic-ros-base ros-noetic-usb-cam ros-noetic-cv-bridge ros-noetic-tf2-ros \
-    ros-noetic-tf2-geometry-msgs
+sudo apt-get install -y ros-noetic-ros-base ros-noetic-usb-cam ros-noetic-cv-bridge
 
 mkdir -p "$CATKIN_WS/src"
-[ -e "$CATKIN_WS/src/fire_depth" ] || ln -s "$REPO_DIR/FireDepth" "$CATKIN_WS/src/fire_depth"
+rm -f "$CATKIN_WS/src/fire_depth"  # this package's old name
+[ -e "$CATKIN_WS/src/fire_vision" ] || ln -s "$REPO_DIR/FireVision" "$CATKIN_WS/src/fire_vision"
 set +u  # ROS's setup scripts read unset variables
 source /opt/ros/noetic/setup.bash
 set -u
 (cd "$CATKIN_WS" && catkin_make)
 
-"$REPO_DIR/YoloFire/jetson/.venv/bin/pip" install scipy
-# Downloads MoGe-2 and checks ONNX Runtime can load it. The image round trip loads cv_bridge's compiled part, which
-# `import cv_bridge` alone doesn't, and which breaks if ROS's OpenCV and the venv's don't get along.
-PYTHONPATH="$REPO_DIR/DepthCode:${PYTHONPATH:-}" "$REPO_DIR/YoloFire/jetson/.venv/bin/python" - <<'EOF'
+# The image round trip loads cv_bridge's compiled part, which `import cv_bridge` alone doesn't, and which breaks if
+# ROS's OpenCV and the venv's don't get along.
+PYTHONPATH="$REPO_DIR/FireVision:${PYTHONPATH:-}" "$REPO_DIR/YoloFire/jetson/.venv/bin/python" - <<'EOF'
 import numpy as np
-import rospy, tf2_geometry_msgs
+import rospy
 from cv_bridge import CvBridge
-from moge_depth import MogeDepthEstimator
+from fire_vision import DEFAULT_FIRE_MODEL
 
 bridge = CvBridge()
 bridge.imgmsg_to_cv2(bridge.cv2_to_imgmsg(np.zeros((2, 2, 3), np.uint8), "rgb8"), "bgr8")
-print("Depth backends:", MogeDepthEstimator().providers)
+print("YOLO model:", DEFAULT_FIRE_MODEL)
 EOF
-echo "Setup done. See FireDepth/README.md to run it."
+echo "Setup done. See FireVision/README.md to run it."

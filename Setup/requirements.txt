@@ -1,5 +1,6 @@
 opencv-python
-onnx
-onnxruntime-gpu[cuda,cudnn]
-scipy
+numpy<2
+addict
+scikit-learn
+pyyaml
 ultralytics

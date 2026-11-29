@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <package format="2">
-  <name>fire_depth</name>
+  <name>fire_vision</name>
   <version>0.1.0</version>
-  <description>Finds lit and unlit candles with YOLO and measures their distance with MoGe-2.</description>
+  <description>Finds lit and unlit candles with YOLO on the robot camera.</description>
   <maintainer email="noreply@example.com">ENEE408I team</maintainer>
   <license>MIT</license>
 
@@ -10,9 +10,6 @@
   <exec_depend>rospy</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>cv_bridge</exec_depend>
-  <exec_depend>tf2_ros</exec_depend>
-  <exec_depend>tf2_geometry_msgs</exec_depend>
   <exec_depend>usb_cam</exec_depend>
 </package>
