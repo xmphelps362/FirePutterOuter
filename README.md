@@ -42,6 +42,19 @@ Run:
 
 Esc quits. Prints JSON per frame with each candle's `distance` in meters.
 
+To send the nearest lit candle to the Jetson, add `--send JETSON_IP:5005`. Each UDP packet is
+`{"position": [x, y, z]}` in meters from the tower camera: x right, y down, z forward.
+
+On the Jetson, in the container (needs `--network host` or `-p 5005:5005/udp`):
+
+```bash
+source /opt/ros/humble/setup.bash
+python3 ~/FirePutterOuter/FireVision/tower_relay_node.py
+```
+
+This publishes `/tower/fire` (`geometry_msgs/PoseStamped`, frame `tower_camera_optical`). It still has to be
+converted to the `map` frame before it can go to `/goal_pose`.
+
 Distances are approximate: they assume a 65° horizontal field of view (`--horizontal-fov-degrees`) and no lens
 distortion. Depth is dropped for frames more than 0.5 s old (`--max-depth-age`), timed from when the frame reaches
 WSL.

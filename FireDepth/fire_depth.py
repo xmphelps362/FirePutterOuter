@@ -1,6 +1,8 @@
 import argparse
+import json
 import math
 import os
+import socket
 import sys
 import time
 from pathlib import Path
@@ -91,12 +93,18 @@ def main():
     parser.add_argument("--max-depth-age", dest="maxDepthAge", type=float, default=0.5,
                         help="drop depth for frames older than this when measured (s)")
     parser.add_argument("--max-display-meters", dest="maxMeters", type=float, default=4.0)
+    parser.add_argument("--send", metavar="HOST:PORT", help="send the nearest lit candle's position over UDP")
     args = parser.parse_args()
+    jetson = None
+    if args.send:
+        host, _, port = args.send.rpartition(":")
+        jetson = (host, int(port))
 
     print("Loading models...")
     detector = FireDetector(modelDir / "fire.pt", conf=args.confidence)
     depthModel = DepthModel(args.resolution)
     focalPerWidth = 0.5 / math.tan(math.radians(args.fov) / 2)
+    sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     print("Esc to quit.")
     frameId = 0
     with WindowsWebcam(args.cameraIndex) as webcam:
@@ -108,7 +116,14 @@ def main():
                                            args.maxDepthAge)
             frameId += 1
             distances = [None if p is None else round(math.hypot(*p), 3) for p in points]
-            print(toJson(frame, nearestLitCandle(frame.detections, distances), distance=distances,
+            target = nearestLitCandle(frame.detections, distances)
+            if jetson and target is not None and points[target] is not None:
+                position = [round(v, 3) for v in points[target]]
+                try:
+                    sender.sendto(json.dumps({"position": position}).encode(), jetson)
+                except OSError as e:
+                    print(f"Send failed: {e!r}", file=sys.stderr)
+            print(toJson(frame, target, distance=distances,
                          position=[None if p is None else [round(v, 3) for v in p] for p in points]), flush=True)
 
             depthView = np.zeros_like(image) if depth is None else heatmap(depth, args.maxMeters)
