@@ -15,7 +15,7 @@ from fire_vision import DEFAULT_MODEL, MIN_CONFIDENCE, FireDetector, Rectifier, 
 
 class FireVisionNode:
     def __init__(self) -> None:
-        self._detector = FireDetector(str(DEFAULT_MODEL), conf=rospy.get_param("~confidence", MIN_CONFIDENCE))
+        self._detector = FireDetector(conf=rospy.get_param("~confidence", MIN_CONFIDENCE))
         rospy.loginfo(f"YOLO: {DEFAULT_MODEL}")
         self._bridge = CvBridge()
         self._rectifier = None

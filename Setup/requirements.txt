@@ -1,8 +1,0 @@
-opencv-python
-numpy<2
-addict
-pyyaml
-ultralytics==8.4.208
-onnx
-onnxslim
-pytest

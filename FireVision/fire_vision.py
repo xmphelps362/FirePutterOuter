@@ -1,15 +1,55 @@
 from __future__ import annotations
 
 import json
-import sys
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
 import numpy as np
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "YoloFire" / "jetson"))
-from fire_detector import DEFAULT_MODEL, MIN_CONFIDENCE, Detection, FireDetector, FrameResult, draw_detections  # noqa: E402, F401
+MODEL_DIR = Path(__file__).resolve().parent
+DEFAULT_MODEL = MODEL_DIR / "fire.engine" if (MODEL_DIR / "fire.engine").exists() else MODEL_DIR / "fire.pt"
+MIN_CONFIDENCE = 0.75
+BOX_COLORS = {"lit_candle": (0, 0, 255), "unlit_candle": (255, 200, 0)}
+
+
+@dataclass
+class Detection:
+    cls: str
+    confidence: float
+    box: tuple
+
+    @property
+    def center(self) -> tuple:
+        x1, y1, x2, y2 = self.box
+        return ((x1 + x2) / 2, (y1 + y2) / 2)
+
+
+@dataclass
+class FrameResult:
+    frame_id: int
+    timestamp: float
+    width: int
+    height: int
+    detections: list = field(default_factory=list)
+
+
+class FireDetector:
+    def __init__(self, model_path=DEFAULT_MODEL, conf: float = MIN_CONFIDENCE, imgsz: int = 640, device=0):
+        from ultralytics import YOLO
+
+        self.model = YOLO(str(model_path), task="detect")
+        self.conf, self.imgsz, self.device = conf, imgsz, device
+
+    def detect(self, frame_bgr: np.ndarray, frame_id: int, timestamp: float | None = None) -> FrameResult:
+        result = self.model.predict(frame_bgr, imgsz=self.imgsz, conf=self.conf, device=self.device, verbose=False)[0]
+        boxes = result.boxes
+        detections = [Detection(result.names[int(cls)], float(confidence), tuple(box))
+                      for box, confidence, cls in zip(boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.cls.tolist())]
+        height, width = frame_bgr.shape[:2]
+        return FrameResult(frame_id, time.time() if timestamp is None else timestamp, width, height, detections)
 
 
 class Rectifier:
@@ -42,10 +82,21 @@ def lowest_lit_candle(detections: list) -> int | None:
 
 
 def detections_json(fires: FrameResult, target: int | None, **per_detection: list) -> str:
-    result = fires.to_dict()
-    result["target"] = target
-    for i, (detection, fire) in enumerate(zip(result["detections"], fires.detections)):
-        detection["bearing"] = round(bearing(fire, fires.width), 3)
-        for name, values in per_detection.items():
-            detection[name] = values[i]
-    return json.dumps(result, separators=(",", ":"))
+    detections = []
+    for i, detection in enumerate(fires.detections):
+        detections.append({"class": detection.cls, "confidence": round(detection.confidence, 3),
+                           "box": [round(v, 1) for v in detection.box],
+                           "center": [round(v, 1) for v in detection.center],
+                           "bearing": round(bearing(detection, fires.width), 3),
+                           **{name: values[i] for name, values in per_detection.items()}})
+    return json.dumps({"frame_id": fires.frame_id, "timestamp": round(fires.timestamp, 3), "width": fires.width,
+                       "height": fires.height, "target": target, "detections": detections}, separators=(",", ":"))
+
+
+def draw_detections(image: np.ndarray, detections: list, notes: list | None = None) -> None:
+    for detection, note in zip(detections, notes or [""] * len(detections)):
+        x1, y1, x2, y2 = (int(v) for v in detection.box)
+        color = BOX_COLORS.get(detection.cls, (0, 255, 0))
+        cv2.rectangle(image, (x1, y1), (x2, y2), color, 2)
+        cv2.putText(image, f"{detection.cls} {detection.confidence:.2f} {note}".rstrip(), (x1, max(12, y1 - 5)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)

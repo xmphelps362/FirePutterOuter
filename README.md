@@ -1,44 +1,58 @@
 # FirePutterOuter
 
-Lit and unlit candle detection for an ENEE408I TurtleBot 3. Two pipelines share one YOLO model:
+Finds lit and unlit candles for the ENEE408I TurtleBot 3. All detections under 75% confidence are dropped.
 
-| Folder | Runs on | Does |
-|---|---|---|
-| [`FireDepth/`](FireDepth/README.md) | Watch tower laptop (WSL, no ROS) | YOLO + Depth Anything 3: each candle's distance and position |
-| [`FireVision/`](FireVision/README.md) | Robot Jetson Xavier NX (ROS Noetic) | YOLO only: publishes each candle's bearing |
-| [`YoloFire/`](YoloFire/README.md) | WSL for training, Jetson for inference | Dataset, training, evaluation, export, the detector itself |
-| `DepthCode/` | WSL | Depth model and the Windows webcam bridge |
-| `Setup/` | WSL | `setup_env.sh`: one venv for depth, training and tests |
+- `FireVision/`: the robot. A ROS Noetic node on the Jetson that publishes where the candles are.
+- `FireDepth/`: the watch tower. A laptop that also measures how far away each candle is.
 
-## Laptop setup
+## Robot (Jetson Xavier NX, JetPack 5.1)
+
+Once, with internet (about 20 minutes):
 
 ```bash
-bash Setup/setup_env.sh
+git clone https://github.com/xmphelps362/FirePutterOuter.git ~/FirePutterOuter
+bash ~/FirePutterOuter/FireVision/setup_jetson.sh
 ```
 
-This builds `Setup/.venv` (PyTorch, Depth Anything 3, Ultralytics). OpenCV windows also need
-`sudo apt install libsm6 libice6`, and Windows Python needs `py -m pip install opencv-python` for the webcam.
-
-WSL can't open USB webcams, so `DepthCode/windows_webcam.py` starts `DepthCode/send_webcam.py` under Windows
-Python, which streams JPEG frames back over a local TCP socket.
+Every time, with the webcam plugged in and `roscore` running on the TurtleBot network:
 
 ```bash
-Setup/.venv/bin/python FireDepth/fire_depth_view.py   # boxes and distances
-Setup/.venv/bin/python DepthCode/live_view.py         # depth only; S saves a 16-bit PNG in mm
+roslaunch fire_vision fire_vision.launch
 ```
 
-"No frames from camera 0." means another app has the camera or the index is wrong.
+It publishes, under `/robot/`:
 
-## Tests
+- `fire/bearing` (`Float32`): where the lowest lit candle in the image (the nearest on a flat floor) is, from -1 at
+  the left edge to 1 at the right, NaN when none is in view. Steer with `angular.z = -k * bearing`.
+- `fire/detections` (`String`): one JSON line per image with every candle's `class`, `confidence`, `box` and `bearing`.
+
+Check it with `rostopic echo /robot/fire/bearing`. If the webcam isn't `/dev/video0`, add
+`video_device:=/dev/video1`.
+
+## Watch tower (Windows laptop with WSL and an NVIDIA GPU)
+
+Once, in WSL (Windows also needs Python installed, for the webcam):
 
 ```bash
-Setup/.venv/bin/python -m pytest FireDepth/tests FireVision/tests
-cd YoloFire && ../Setup/.venv/bin/python -m pytest
+git clone https://github.com/xmphelps362/FirePutterOuter.git ~/FirePutterOuter
+bash ~/FirePutterOuter/FireDepth/setup.sh
 ```
 
-## Open items
+Every time:
 
-- The YOLO test set was also used to choose the model. Measure precision, recall and false positives on fresh
-  recordings from the robot and the tower.
-- Measure distance error, latency and how often depth is skipped on the real tower.
-- Nothing has run on the Jetson yet: ROS, `usb_cam` and the YOLO frame rate are unverified.
+```bash
+~/FirePutterOuter/FireDepth/.venv/bin/python ~/FirePutterOuter/FireDepth/fire_depth.py
+```
+
+A window shows the camera and a depth heatmap with each candle's distance. Esc quits. It prints one JSON line per
+frame: the robot's fields plus `distance` (meters) and `position` (`[x, y, z]` meters: right, down, forward), and
+`target`, the nearest lit candle. "No frames from camera 0" means the webcam is unplugged or in use by another app.
+
+Optional, for better distances near the image edges: print a checkerboard of 10x7 squares, 25 mm each, then
+
+```bash
+~/FirePutterOuter/FireDepth/.venv/bin/python ~/FirePutterOuter/FireDepth/calibrate_camera.py tower_camera.yaml
+```
+
+Press Space at 15 board poses covering the whole image, then Enter. After that, add `--calibration tower_camera.yaml`
+to the run command.

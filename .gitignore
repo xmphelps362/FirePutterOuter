@@ -1,9 +1,8 @@
-*.Identifier
 *:Zone.Identifier
 __pycache__/
 .venv/
 *.pt
+!FireVision/fire.pt
 *.onnx
 *.engine
-Setup/depth-anything-3/
-.pytest_cache/
+FireDepth/depth-anything-3/

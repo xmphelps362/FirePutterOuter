@@ -1,13 +1,10 @@
 import argparse
-import sys
-from pathlib import Path
 
 import cv2
 import numpy as np
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "DepthCode"))
-from windows_webcam import WindowsWebcam  # noqa: E402
+from windows_webcam import WindowsWebcam
 
 ESCAPE_KEY, SPACE_KEY = 27, 32
 ENTER_KEYS = (10, 13)
