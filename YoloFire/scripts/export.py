@@ -6,7 +6,7 @@ from pathlib import Path
 from ultralytics import YOLO
 
 EXPORT_DIR = Path(__file__).resolve().parents[1] / "export"
-TOWER_CONFIDENCE = 0.3
+TOWER_CONFIDENCE = 0.75
 
 
 def main():

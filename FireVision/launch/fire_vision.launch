@@ -4,7 +4,7 @@
   <arg name="start_camera" default="true"/>
   <arg name="video_device" default="/dev/video0"/>
   <arg name="camera_info_url" default=""/>
-  <arg name="confidence" default="0.3"/>
+  <arg name="confidence" default="0.75"/>
 
   <group ns="$(arg name)">
     <node if="$(arg start_camera)" pkg="usb_cam" type="usb_cam_node" name="usb_cam">

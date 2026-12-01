@@ -10,6 +10,7 @@ import numpy as np
 
 EXPORT_DIR = Path(__file__).resolve().parent.parent / "export"
 DEFAULT_MODEL = EXPORT_DIR / "fire.engine" if (EXPORT_DIR / "fire.engine").exists() else EXPORT_DIR / "fire.pt"
+MIN_CONFIDENCE = 0.75
 BOX_COLORS = {"lit_candle": (0, 0, 255), "unlit_candle": (255, 200, 0)}
 
 
@@ -64,7 +65,7 @@ def draw_detections(image: np.ndarray, detections: list, notes: list | None = No
 
 
 class FireDetector:
-    def __init__(self, model_path: str, imgsz: int = 640, conf: float = 0.3, device=0):
+    def __init__(self, model_path: str, imgsz: int = 640, conf: float = MIN_CONFIDENCE, device=0):
         from ultralytics import YOLO
 
         self.model = YOLO(model_path, task="detect")

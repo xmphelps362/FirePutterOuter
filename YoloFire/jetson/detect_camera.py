@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fire_detector import DEFAULT_MODEL, FireDetector, draw_detections  # noqa: E402
+from fire_detector import DEFAULT_MODEL, MIN_CONFIDENCE, FireDetector, draw_detections  # noqa: E402
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp")
 MAX_FAILED_READS = 5
@@ -56,7 +56,7 @@ def main(argv=None) -> int:
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--imgsz", type=int, default=640)
-    parser.add_argument("--conf", type=float, default=0.3)
+    parser.add_argument("--conf", type=float, default=MIN_CONFIDENCE)
     parser.add_argument("--device", default="0")
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--save", help="write annotated video here")

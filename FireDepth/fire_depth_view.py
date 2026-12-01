@@ -11,7 +11,7 @@ sys.path[:0] = [str(REPO_DIR / "DepthCode"), str(REPO_DIR / "FireVision")]
 
 from depth_estimator import MetricDepthEstimator  # noqa: E402
 from fire_depth import FireDepth  # noqa: E402
-from fire_vision import DEFAULT_MODEL, FireDetector, draw_detections, load_calibration  # noqa: E402
+from fire_vision import DEFAULT_MODEL, MIN_CONFIDENCE, FireDetector, draw_detections, load_calibration  # noqa: E402
 from live_view import color_scale, depth_heatmap  # noqa: E402
 from windows_webcam import WindowsWebcam  # noqa: E402
 
@@ -23,7 +23,7 @@ def main() -> None:
                                                  "Prints one JSON line per frame.")
     parser.add_argument("--camera-index", type=int, default=0)
     parser.add_argument("--fire-model", default=str(DEFAULT_MODEL))
-    parser.add_argument("--confidence", type=float, default=0.3)
+    parser.add_argument("--confidence", type=float, default=MIN_CONFIDENCE)
     parser.add_argument("--calibration", help="YAML from calibrate_camera.py. Without it, --horizontal-fov-degrees.")
     parser.add_argument("--horizontal-fov-degrees", type=float, default=65.0)
     parser.add_argument("--processing-resolution", type=int, default=392, help="Lower is faster. Multiple of 14.")

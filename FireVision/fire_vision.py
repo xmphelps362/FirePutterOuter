@@ -9,7 +9,7 @@ import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "YoloFire" / "jetson"))
-from fire_detector import DEFAULT_MODEL, Detection, FireDetector, FrameResult, draw_detections  # noqa: E402, F401
+from fire_detector import DEFAULT_MODEL, MIN_CONFIDENCE, Detection, FireDetector, FrameResult, draw_detections  # noqa: E402, F401
 
 
 class Rectifier:

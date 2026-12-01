@@ -10,12 +10,12 @@ from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import Float32, String
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from fire_vision import DEFAULT_MODEL, FireDetector, Rectifier, bearing, detections_json, lowest_lit_candle  # noqa: E402
+from fire_vision import DEFAULT_MODEL, MIN_CONFIDENCE, FireDetector, Rectifier, bearing, detections_json, lowest_lit_candle  # noqa: E402
 
 
 class FireVisionNode:
     def __init__(self) -> None:
-        self._detector = FireDetector(str(DEFAULT_MODEL), conf=rospy.get_param("~confidence", 0.3))
+        self._detector = FireDetector(str(DEFAULT_MODEL), conf=rospy.get_param("~confidence", MIN_CONFIDENCE))
         rospy.loginfo(f"YOLO: {DEFAULT_MODEL}")
         self._bridge = CvBridge()
         self._rectifier = None
