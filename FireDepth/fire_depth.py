@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "FireVision"))
-from fire_vision import (DEFAULT_MODEL, MIN_CONFIDENCE, FireDetector, detections_json, draw_detections,  # noqa: E402
+from fire_vision import (MIN_CONFIDENCE, MODEL_DIR, FireDetector, detections_json, draw_detections,  # noqa: E402
                          load_calibration, lowest_lit_candle)
 from windows_webcam import WindowsWebcam  # noqa: E402
 
@@ -78,7 +78,7 @@ def main() -> None:
 
     print("Loading models...")
     rectifier = load_calibration(args.calibration) if args.calibration else None
-    detector = FireDetector(DEFAULT_MODEL, conf=args.confidence)
+    detector = FireDetector(MODEL_DIR / "fire.pt", conf=args.confidence)
     depth_estimator = DepthEstimator(args.processing_resolution)
     focal_per_width = 0.5 / math.tan(math.radians(args.horizontal_fov_degrees) / 2)
     print("Esc to quit.")

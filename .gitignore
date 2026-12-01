@@ -4,5 +4,6 @@ __pycache__/
 *.pt
 !FireVision/fire.pt
 *.onnx
+!FireVision/fire.onnx
 *.engine
 FireDepth/depth-anything-3/

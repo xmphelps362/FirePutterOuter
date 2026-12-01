@@ -10,7 +10,6 @@ import numpy as np
 import yaml
 
 MODEL_DIR = Path(__file__).resolve().parent
-DEFAULT_MODEL = MODEL_DIR / "fire.engine" if (MODEL_DIR / "fire.engine").exists() else MODEL_DIR / "fire.pt"
 MIN_CONFIDENCE = 0.75
 BOX_COLORS = {"lit_candle": (0, 0, 255), "unlit_candle": (255, 200, 0)}
 
@@ -37,7 +36,7 @@ class FrameResult:
 
 
 class FireDetector:
-    def __init__(self, model_path=DEFAULT_MODEL, conf: float = MIN_CONFIDENCE, imgsz: int = 640, device=0):
+    def __init__(self, model_path, conf: float = MIN_CONFIDENCE, imgsz: int = 640, device=0):
         from ultralytics import YOLO
 
         self.model = YOLO(str(model_path), task="detect")
