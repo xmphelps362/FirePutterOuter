@@ -1,10 +1,3 @@
-"""Live lit/unlit candle detection from the USB webcam, a video file or an image folder.
-
-  python3 detect_camera.py --show                       # uses ../export/fire.engine or fire.pt, webcam 0
-  python3 detect_camera.py --source clip.mp4 --save out.mp4
-
-Prints one JSON line per frame (see FrameResult.to_json). FPS goes to stderr. Ctrl+C or q stops.
-"""
 from __future__ import annotations
 
 import argparse
@@ -16,118 +9,112 @@ from pathlib import Path
 import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fire_detector import FireDetector  # noqa: E402
+from fire_detector import DEFAULT_MODEL, FireDetector, draw_detections  # noqa: E402
 
-EXPORT_DIR = Path(__file__).resolve().parent.parent / "export"
-DEFAULT_MODEL = next(p for p in (EXPORT_DIR / "fire.engine", EXPORT_DIR / "fire.pt") if p.exists() or p.suffix == ".pt")
-IMG_EXT = (".jpg", ".jpeg", ".png", ".bmp")
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp")
 MAX_FAILED_READS = 5
-COLORS = {"lit_candle": (0, 0, 255), "unlit_candle": (255, 200, 0)}
 
 
 class Source:
-    """Webcam (index or /dev/videoN), video file, or folder of images."""
-
-    def __init__(self, src: str, width: int, height: int):
-        self.images, self.cap = None, None
-        self.live = src.isdigit() or src.startswith("/dev/video")
-        if Path(src).is_dir():
-            self.images = sorted(p for p in Path(src).iterdir() if p.suffix.lower() in IMG_EXT)
+    def __init__(self, source: str, width: int, height: int):
+        self.images, self.capture = None, None
+        self.live = source.isdigit() or source.startswith("/dev/video")
+        if Path(source).is_dir():
+            self.images = sorted(p for p in Path(source).iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS)
             self.ok = bool(self.images)
             return
         if self.live:
-            self.cap = cv2.VideoCapture(int(src) if src.isdigit() else src, cv2.CAP_V4L2)
-            self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-            self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            self.capture = cv2.VideoCapture(int(source) if source.isdigit() else source, cv2.CAP_V4L2)
+            self.capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            self.capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+            self.capture.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+            self.capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         else:
-            self.cap = cv2.VideoCapture(src)
-        self.ok = self.cap.isOpened()
+            self.capture = cv2.VideoCapture(source)
+        self.ok = self.capture.isOpened()
 
     def read(self):
-        if self.images is not None:
-            return (True, cv2.imread(str(self.images.pop(0)))) if self.images else (False, None)
-        return self.cap.read()
+        if self.images is None:
+            return self.capture.read()
+        while self.images:
+            path = self.images.pop(0)
+            frame = cv2.imread(str(path))
+            if frame is not None:
+                return True, frame
+            print(f"skipping unreadable {path}", file=sys.stderr)
+        return False, None
 
     def release(self):
-        if self.cap is not None:
-            self.cap.release()
-
-
-def draw(frame, result):
-    for d in result.detections:
-        x1, y1, x2, y2 = (int(v) for v in d.box)
-        c = COLORS.get(d.cls, (0, 255, 0))
-        cv2.rectangle(frame, (x1, y1), (x2, y2), c, 2)
-        cv2.putText(frame, f"{d.cls} {d.confidence:.2f}", (x1, max(12, y1 - 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, c, 1)
-    return frame
+        if self.capture is not None:
+            self.capture.release()
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", default=str(DEFAULT_MODEL), help="default: export/fire.engine if built, else export/fire.pt")
-    ap.add_argument("--source", default="0", help="camera index, /dev/videoN, video file or image folder")
-    ap.add_argument("--width", type=int, default=1280)
-    ap.add_argument("--height", type=int, default=720)
-    ap.add_argument("--imgsz", type=int, default=640)
-    ap.add_argument("--conf", type=float, default=0.3)
-    ap.add_argument("--device", default="0")
-    ap.add_argument("--show", action="store_true")
-    ap.add_argument("--save", help="write annotated video here")
-    ap.add_argument("--max-frames", type=int, default=0, help="stop after N frames (0 = forever)")
-    a = ap.parse_args(argv)
+    parser = argparse.ArgumentParser(description="Live candle detection. Prints one JSON line per frame; q quits.")
+    parser.add_argument("--model", default=str(DEFAULT_MODEL), help="default: export/fire.engine if built, else fire.pt")
+    parser.add_argument("--source", default="0", help="camera index, /dev/videoN, video file or image folder")
+    parser.add_argument("--width", type=int, default=1280)
+    parser.add_argument("--height", type=int, default=720)
+    parser.add_argument("--imgsz", type=int, default=640)
+    parser.add_argument("--conf", type=float, default=0.3)
+    parser.add_argument("--device", default="0")
+    parser.add_argument("--show", action="store_true")
+    parser.add_argument("--save", help="write annotated video here")
+    parser.add_argument("--max-frames", type=int, default=0, help="stop after N frames (0 = forever)")
+    args = parser.parse_args(argv)
 
-    if a.show and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    if args.show and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         print("--show: no display found (DISPLAY unset, e.g. over SSH); preview disabled", file=sys.stderr)
-        a.show = False
-    src = Source(a.source, a.width, a.height)
-    if not src.ok:
-        print(f"could not open camera/source: {a.source}", file=sys.stderr)
+        args.show = False
+    source = Source(args.source, args.width, args.height)
+    if not source.ok:
+        print(f"could not open camera/source: {args.source}", file=sys.stderr)
         return 2
-    print(f"model: {a.model}", file=sys.stderr)
-    det = FireDetector(a.model, imgsz=a.imgsz, conf=a.conf, device=int(a.device) if a.device.isdigit() else a.device)
+    print(f"model: {args.model}", file=sys.stderr)
+    device = int(args.device) if args.device.isdigit() else args.device
+    detector = FireDetector(args.model, imgsz=args.imgsz, conf=args.conf, device=device)
 
     writer = None
-    frame_id, fails, n_sec, t_sec = 0, 0, 0, time.time()
+    frame_id, failed_reads, frames_this_second, second_start = 0, 0, 0, time.monotonic()
     try:
-        while a.max_frames == 0 or frame_id < a.max_frames:
-            ok, frame = src.read()
+        while args.max_frames == 0 or frame_id < args.max_frames:
+            ok, frame = source.read()
             if not ok or frame is None:
-                if not src.live:
+                if not source.live:
                     break
-                fails += 1
-                if fails >= MAX_FAILED_READS:
-                    print(f"camera stopped delivering frames ({fails} failed reads)", file=sys.stderr)
+                failed_reads += 1
+                if failed_reads >= MAX_FAILED_READS:
+                    print(f"camera stopped delivering frames ({failed_reads} failed reads)", file=sys.stderr)
                     return 1
                 time.sleep(0.05)
                 continue
-            fails = 0
-            result = det.detect(frame, frame_id)
+            failed_reads = 0
+            result = detector.detect(frame, frame_id)
             print(result.to_json(), flush=True)
-            if a.show or a.save:
-                draw(frame, result)
-            if a.save:
+            if args.show or args.save:
+                draw_detections(frame, result.detections)
+            if args.save:
                 if writer is None:
-                    h, w = frame.shape[:2]
-                    writer = cv2.VideoWriter(a.save, cv2.VideoWriter_fourcc(*"mp4v"), 20, (w, h))
+                    height, width = frame.shape[:2]
+                    writer = cv2.VideoWriter(args.save, cv2.VideoWriter_fourcc(*"mp4v"), 20, (width, height))
                 writer.write(frame)
-            if a.show:
+            if args.show:
                 cv2.imshow("fire", frame)
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break
             frame_id += 1
-            n_sec += 1
-            if time.time() - t_sec >= 1.0:
-                print(f"fps {n_sec / (time.time() - t_sec):.1f}", file=sys.stderr, flush=True)
-                n_sec, t_sec = 0, time.time()
+            frames_this_second += 1
+            elapsed = time.monotonic() - second_start
+            if elapsed >= 1.0:
+                print(f"fps {frames_this_second / elapsed:.1f}", file=sys.stderr, flush=True)
+                frames_this_second, second_start = 0, time.monotonic()
     except KeyboardInterrupt:
         pass
     finally:
-        src.release()
+        source.release()
         if writer is not None:
             writer.release()
-        if a.show:
+        if args.show:
             cv2.destroyAllWindows()
     return 0
 

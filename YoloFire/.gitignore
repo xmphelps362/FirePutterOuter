@@ -8,6 +8,5 @@ reports/*.json
 *.engine
 __pycache__/
 .pytest_cache/
-.superpowers/
 !export/fire.pt
 !export/meta.json

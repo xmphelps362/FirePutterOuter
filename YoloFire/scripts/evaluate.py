@@ -1,75 +1,66 @@
-"""Score a model on the test split and the shrunk tower-scale sets.
-
-  python scripts/evaluate.py --weights runs/detect/n640/weights/best.pt --name n640
-  python scripts/evaluate.py --compare reports/*.json      # table -> reports/results.md
-
-Per set: mAP50 per class from Ultralytics val, plus lit-candle recall/precision at fixed
-confidences 0.25 and 0.4 (the settings you'd actually run the tower at).
-"""
 import argparse
 import json
 from pathlib import Path
 
 import yaml
 
-SETS = {"test": "data/detection/data.yaml", "small_k2": "data/small_k2.yaml", "small_k3": "data/small_k3.yaml"}
-CONFS = (0.25, 0.4)
+from prepare_data import IMAGE_EXTENSIONS, ROOT, read_labels
+
+SETS = {"test": ROOT / "data/detection/data.yaml", "small_k2": ROOT / "data/small_k2.yaml",
+        "small_k3": ROOT / "data/small_k3.yaml"}
+REPORTS_DIR = ROOT / "reports"
+CONFIDENCES = (0.25, 0.4)
 LIT = 0
-IMG_EXT = (".jpg", ".jpeg", ".png", ".bmp")
 
 
 def iou(a, b):
-    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - ix * iy
-    return ix * iy / union if union > 0 else 0.0
+    overlap_x = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    overlap_y = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - overlap_x * overlap_y
+    return overlap_x * overlap_y / union if union > 0 else 0.0
 
 
-def match_predictions(preds, gts, thr=0.5):
-    """preds [(conf, box)], gts [box] -> (confs, is_tp), greedy by confidence, one GT per prediction."""
-    used, confs, tps = set(), [], []
-    for c, box in sorted(preds, key=lambda p: -p[0]):
-        best = max(((iou(box, g), i) for i, g in enumerate(gts) if i not in used), default=(0.0, -1))
-        hit = best[0] >= thr
+def match_predictions(predictions, truths, threshold=0.5):
+    used, confidences, hits = set(), [], []
+    for confidence, box in sorted(predictions, key=lambda p: -p[0]):
+        best_iou, best = max(((iou(box, t), i) for i, t in enumerate(truths) if i not in used), default=(0.0, -1))
+        hit = best_iou >= threshold
         if hit:
-            used.add(best[1])
-        confs.append(c)
-        tps.append(hit)
-    return confs, tps
+            used.add(best)
+        confidences.append(confidence)
+        hits.append(hit)
+    return confidences, hits
 
 
-def pr_at(confs, is_tp, n_gt, conf):
-    """(precision or None if nothing kept, recall) for predictions with confidence >= conf."""
-    kept = [t for c, t in zip(confs, is_tp) if c >= conf]
-    return (sum(kept) / len(kept) if kept else None), (sum(kept) / n_gt if n_gt else 0.0)
+def pr_at(confidences, hits, truth_count, min_confidence):
+    """(precision, or None if nothing is kept, recall)"""
+    kept = [hit for confidence, hit in zip(confidences, hits) if confidence >= min_confidence]
+    return (sum(kept) / len(kept) if kept else None), (sum(kept) / truth_count if truth_count else 0.0)
 
 
 def lit_scores(model, data_yaml, imgsz):
-    cfg = yaml.safe_load(Path(data_yaml).read_text())
-    img_dir = Path(cfg["path"]) / cfg["test"]
-    lab_dir = Path(str(img_dir).replace("/images/", "/labels/"))
-    confs, tps, n_gt = [], [], 0
-    for img in sorted(p for p in img_dir.iterdir() if p.suffix.lower() in IMG_EXT):
-        r = model.predict(str(img), imgsz=imgsz, conf=min(CONFS), verbose=False)[0]
-        h, w = r.orig_shape
-        gts = []
-        lab = lab_dir / (img.stem + ".txt")
-        for line in (lab.read_text().splitlines() if lab.exists() else []):
-            k, cx, cy, bw, bh = line.split()
-            if int(k) == LIT:
-                cx, cy, bw, bh = float(cx) * w, float(cy) * h, float(bw) * w, float(bh) * h
-                gts.append((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2))
-        n_gt += len(gts)
-        preds = [(c, b) for b, c, k in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist())
-                 if int(k) == LIT]
-        c, t = match_predictions(preds, gts)
-        confs += c
-        tps += t
-    out = {}
-    for conf in CONFS:
-        p, rec = pr_at(confs, tps, n_gt, conf)
-        out[f"lit_R@{conf}"], out[f"lit_P@{conf}"] = round(rec, 4), (None if p is None else round(p, 4))
-    return out
+    config = yaml.safe_load(Path(data_yaml).read_text())
+    image_dir = Path(config["path"]) / config["test"]
+    label_dir = Path(config["path"]) / config["test"].replace("images", "labels", 1)
+    confidences, hits, truth_count = [], [], 0
+    for image in sorted(p for p in image_dir.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS):
+        result = model.predict(str(image), imgsz=imgsz, conf=min(CONFIDENCES), verbose=False)[0]
+        height, width = result.orig_shape
+        truths = [((cx - w / 2) * width, (cy - h / 2) * height, (cx + w / 2) * width, (cy + h / 2) * height)
+                  for cls, cx, cy, w, h in read_labels(label_dir / (image.stem + ".txt")) if cls == LIT]
+        truth_count += len(truths)
+        boxes = result.boxes
+        predictions = [(confidence, box) for box, confidence, cls in
+                       zip(boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.cls.tolist()) if int(cls) == LIT]
+        image_confidences, image_hits = match_predictions(predictions, truths)
+        confidences += image_confidences
+        hits += image_hits
+    scores = {}
+    for min_confidence in CONFIDENCES:
+        precision, recall = pr_at(confidences, hits, truth_count, min_confidence)
+        scores[f"lit_R@{min_confidence}"] = round(recall, 4)
+        scores[f"lit_P@{min_confidence}"] = None if precision is None else round(precision, 4)
+    return scores
 
 
 def evaluate(weights, imgsz, name):
@@ -78,42 +69,44 @@ def evaluate(weights, imgsz, name):
     model = YOLO(weights)
     report = {"name": name, "weights": weights, "imgsz": imgsz, "sets": {}}
     for set_name, data in SETS.items():
-        m = model.val(data=data, split="test", imgsz=imgsz, plots=False, verbose=False,
-                      project=str(Path("runs/val").resolve()), name=f"{name}_{set_name}", exist_ok=True)
-        ap50 = {model.names[int(k)]: round(float(m.box.class_result(i)[2]), 4) for i, k in enumerate(m.box.ap_class_index)}
-        report["sets"][set_name] = {"mAP50": ap50, **lit_scores(model, data, imgsz)}
-    Path("reports").mkdir(exist_ok=True)
-    Path(f"reports/{name}.json").write_text(json.dumps(report, indent=1))
+        metrics = model.val(data=str(data), split="test", imgsz=imgsz, plots=False, verbose=False,
+                            project=str(ROOT / "runs/val"), name=f"{name}_{set_name}", exist_ok=True)
+        map50 = {model.names[int(cls)]: round(float(metrics.box.class_result(i)[2]), 4)
+                 for i, cls in enumerate(metrics.box.ap_class_index)}
+        report["sets"][set_name] = {"mAP50": map50, **lit_scores(model, data, imgsz)}
+    REPORTS_DIR.mkdir(exist_ok=True)
+    (REPORTS_DIR / f"{name}.json").write_text(json.dumps(report, indent=1))
     return report
 
 
 def table(reports):
     rows = ["| run | set | lit R @0.25 | lit P @0.25 | lit R @0.4 | lit P @0.4 | lit mAP50 | unlit mAP50 |",
             "|---|---|---|---|---|---|---|---|"]
-    for rep in reports:
-        for s, v in rep["sets"].items():
-            rows.append(f"| {rep['name']} | {s} | {v['lit_R@0.25']} | {v['lit_P@0.25']} | {v['lit_R@0.4']} | "
-                        f"{v['lit_P@0.4']} | {v['mAP50'].get('lit_candle')} | {v['mAP50'].get('unlit_candle')} |")
+    for report in reports:
+        for set_name, s in report["sets"].items():
+            rows.append(f"| {report['name']} | {set_name} | {s['lit_R@0.25']} | {s['lit_P@0.25']} | {s['lit_R@0.4']} | "
+                        f"{s['lit_P@0.4']} | {s['mAP50'].get('lit_candle')} | {s['mAP50'].get('unlit_candle')} |")
     return "\n".join(rows)
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--weights")
-    ap.add_argument("--imgsz", type=int, default=640)
-    ap.add_argument("--name")
-    ap.add_argument("--compare", nargs="+")
-    a = ap.parse_args()
-    if a.compare:
-        t = table([json.loads(Path(p).read_text()) for p in a.compare])
-        res = Path("reports/results.md")
-        head = res.read_text().split("<!-- table -->")[0] if res.exists() else "# Results\n\n"
-        res.write_text(head + "<!-- table -->\n" + t + "\n")
-        print(t)
-    elif a.weights and a.name:
-        print(table([evaluate(a.weights, a.imgsz, a.name)]))
+    parser = argparse.ArgumentParser(description="Score a model on the test split and the shrunk tower-scale sets, "
+                                                 "or --compare saved reports into reports/results.md.")
+    parser.add_argument("--weights")
+    parser.add_argument("--imgsz", type=int, default=640)
+    parser.add_argument("--name")
+    parser.add_argument("--compare", nargs="+")
+    args = parser.parse_args()
+    if args.compare:
+        results_table = table([json.loads(Path(p).read_text()) for p in args.compare])
+        results = REPORTS_DIR / "results.md"
+        head = results.read_text().split("<!-- table -->")[0] if results.exists() else "# Results\n\n"
+        results.write_text(head + "<!-- table -->\n" + results_table + "\n")
+        print(results_table)
+    elif args.weights and args.name:
+        print(table([evaluate(args.weights, args.imgsz, args.name)]))
     else:
-        ap.error("give --weights and --name, or --compare")
+        parser.error("give --weights and --name, or --compare")
 
 
 if __name__ == "__main__":

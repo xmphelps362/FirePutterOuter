@@ -36,5 +36,4 @@ def test_build_outputs_1280x720(tmp_path):
     for p in imgs:
         assert cv2.imread(str(p)).shape == (720, 1280, 3)
     total = sum(len(l.read_text().split("\n")) - 1 for l in (out / "labels" / "test").glob("*.txt"))
-    # 5 images in 2 mosaics of 4 -> 3 wrap-around tiles reuse p0,p1,p2 (1+2+3 boxes)
     assert total == n_boxes + 6

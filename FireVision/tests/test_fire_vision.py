@@ -1,4 +1,3 @@
-"""python -m pytest FireVision/tests (needs numpy, opencv and pyyaml, not ROS or the model)."""
 import json
 import sys
 from pathlib import Path

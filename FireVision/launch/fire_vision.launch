@@ -3,7 +3,6 @@
   <arg name="name" default="robot"/>
   <arg name="start_camera" default="true"/>
   <arg name="video_device" default="/dev/video0"/>
-  <!-- file:///path/to/calibration.yaml from camera_calibration. Without it, images aren't rectified. -->
   <arg name="camera_info_url" default=""/>
   <arg name="confidence" default="0.3"/>
 
@@ -19,7 +18,7 @@
     </node>
 
     <node pkg="fire_vision" type="fire_vision_node.py" name="fire_vision" output="screen">
-      <!-- Stops Ultralytics from pip-installing over the Jetson torch and numpy, as in YoloFire/jetson/run.sh. -->
+      <!-- Stops Ultralytics from pip-installing over the Jetson torch and numpy. -->
       <env name="YOLO_AUTOINSTALL" value="false"/>
       <param name="confidence" value="$(arg confidence)"/>
     </node>

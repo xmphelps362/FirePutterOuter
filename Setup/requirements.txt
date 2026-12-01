@@ -1,6 +1,8 @@
 opencv-python
 numpy<2
 addict
-scikit-learn
 pyyaml
-ultralytics
+ultralytics==8.4.208
+onnx
+onnxslim
+pytest

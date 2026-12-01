@@ -5,5 +5,5 @@ __pycache__/
 *.pt
 *.onnx
 *.engine
-DepthCode/models/
 Setup/depth-anything-3/
+.pytest_cache/

@@ -1,27 +1,23 @@
-"""Lit / unlit candle detector.
-
-    from fire_detector import FireDetector
-    det = FireDetector("fire.engine", conf=0.3)
-    result = det.detect(frame_bgr, frame_id=n)
-    for d in result.detections:
-        print(d.cls, d.confidence, d.box, d.center)
-
-Works with .pt, .onnx and TensorRT .engine models. Boxes are in pixels of the frame passed in.
-"""
 from __future__ import annotations
 
 import json
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
+import cv2
 import numpy as np
+
+EXPORT_DIR = Path(__file__).resolve().parent.parent / "export"
+DEFAULT_MODEL = EXPORT_DIR / "fire.engine" if (EXPORT_DIR / "fire.engine").exists() else EXPORT_DIR / "fire.pt"
+BOX_COLORS = {"lit_candle": (0, 0, 255), "unlit_candle": (255, 200, 0)}
 
 
 @dataclass
 class Detection:
     cls: str
     confidence: float
-    box: tuple  # (x1, y1, x2, y2)
+    box: tuple
 
     @property
     def center(self) -> tuple:
@@ -37,22 +33,34 @@ class FrameResult:
     height: int
     detections: list = field(default_factory=list)
 
-    def to_json(self) -> str:
-        return json.dumps({
+    def to_dict(self) -> dict:
+        return {
             "frame_id": self.frame_id,
             "timestamp": round(self.timestamp, 3),
             "width": self.width,
             "height": self.height,
             "detections": [
                 {
-                    "class": d.cls,
-                    "confidence": round(float(d.confidence), 3),
-                    "box": [round(float(v), 1) for v in d.box],
-                    "center": [round(float(v), 1) for v in d.center],
+                    "class": detection.cls,
+                    "confidence": round(float(detection.confidence), 3),
+                    "box": [round(float(v), 1) for v in detection.box],
+                    "center": [round(float(v), 1) for v in detection.center],
                 }
-                for d in self.detections
+                for detection in self.detections
             ],
-        }, separators=(",", ":"))
+        }
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), separators=(",", ":"))
+
+
+def draw_detections(image: np.ndarray, detections: list, notes: list | None = None) -> None:
+    for detection, note in zip(detections, notes or [""] * len(detections)):
+        x1, y1, x2, y2 = (int(v) for v in detection.box)
+        color = BOX_COLORS.get(detection.cls, (0, 255, 0))
+        cv2.rectangle(image, (x1, y1), (x2, y2), color, 2)
+        cv2.putText(image, f"{detection.cls} {detection.confidence:.2f} {note}".rstrip(), (x1, max(12, y1 - 5)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
 
 
 class FireDetector:
@@ -72,10 +80,9 @@ class FireDetector:
             raise ValueError(f"expected an HxWx3 color frame, got shape {frame.shape}")
         if color == "rgb":
             frame = np.ascontiguousarray(frame[..., ::-1])
-        h, w = frame.shape[:2]
-        res = self.model.predict(frame, imgsz=self.imgsz, conf=self.conf, device=self.device, verbose=False)[0]
-        dets = [
-            Detection(res.names[int(k)], float(c), tuple(b))
-            for b, c, k in zip(res.boxes.xyxy.tolist(), res.boxes.conf.tolist(), res.boxes.cls.tolist())
-        ]
-        return FrameResult(frame_id, time.time() if timestamp is None else timestamp, w, h, dets)
+        height, width = frame.shape[:2]
+        result = self.model.predict(frame, imgsz=self.imgsz, conf=self.conf, device=self.device, verbose=False)[0]
+        boxes = result.boxes
+        detections = [Detection(result.names[int(cls)], float(confidence), tuple(box))
+                      for box, confidence, cls in zip(boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.cls.tolist())]
+        return FrameResult(frame_id, time.time() if timestamp is None else timestamp, width, height, detections)

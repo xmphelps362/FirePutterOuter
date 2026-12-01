@@ -6,7 +6,7 @@ import time
 import cv2
 import numpy as np
 
-from depth_estimator import MetricDepthEstimator, focal_length_per_image_width
+from depth_estimator import MetricDepthEstimator, focal_per_width
 from windows_webcam import WindowsWebcam
 
 ESCAPE_KEY = 27
@@ -17,7 +17,7 @@ SCALE_LABEL_WIDTH = 45
 
 def to_depth_millimeters(depth_meters: np.ndarray) -> np.ndarray:
     """ROS 16UC1 convention: 0 means no depth."""
-    millimeters = np.round(np.nan_to_num(depth_meters, nan=0.0) * 1000)
+    millimeters = np.round(np.nan_to_num(depth_meters, nan=0.0, posinf=0.0, neginf=0.0) * 1000)
     return np.clip(millimeters, 0, np.iinfo(np.uint16).max).astype(np.uint16)
 
 
@@ -44,29 +44,29 @@ def main() -> None:
     parser.add_argument("--horizontal-fov-degrees", type=float, default=65.0)
     parser.add_argument("--processing-resolution", type=int, default=392, help="Lower is faster. Multiple of 14.")
     parser.add_argument("--max-display-meters", type=float, default=4.0, help="Depth at the far end of the colormap.")
-    arguments = parser.parse_args()
+    args = parser.parse_args()
 
     print("Loading model...")
-    depth_estimator = MetricDepthEstimator(arguments.processing_resolution)
-    focal_length_per_width = focal_length_per_image_width(arguments.horizontal_fov_degrees)
-    webcam = WindowsWebcam(arguments.camera_index)
+    depth_estimator = MetricDepthEstimator(args.processing_resolution)
+    focal = focal_per_width(args.horizontal_fov_degrees)
     print("Press S to save a 16-bit depth PNG (millimeters), Esc to quit.")
     depth_meters = None
-    while webcam.is_streaming():
-        pressed_key = cv2.waitKey(1)
-        if pressed_key == ESCAPE_KEY:
-            break
-        if pressed_key == SAVE_KEY and depth_meters is not None:
-            depth_path = time.strftime("depth_%Y%m%d_%H%M%S.png")
-            cv2.imwrite(depth_path, to_depth_millimeters(depth_meters))
-            print(f"Saved {depth_path}")
+    with WindowsWebcam(args.camera_index) as webcam:
+        while webcam.is_streaming():
+            key = cv2.waitKey(1) & 0xFF
+            if key == ESCAPE_KEY:
+                break
+            if key == SAVE_KEY and depth_meters is not None:
+                depth_path = time.strftime("depth_%Y%m%d_%H%M%S.png")
+                cv2.imwrite(depth_path, to_depth_millimeters(depth_meters))
+                print(f"Saved {depth_path}")
 
-        frame_bgr, _ = webcam.take_newest_frame()
-        if frame_bgr is None:
-            continue
-        depth_meters = depth_estimator.estimate_meters(frame_bgr, focal_length_per_width)
-        heatmap = depth_heatmap(depth_meters, arguments.max_display_meters)
-        cv2.imshow("Depth", np.hstack([heatmap, color_scale(heatmap.shape[0], arguments.max_display_meters)]))
+            frame_bgr, _ = webcam.take_newest_frame()
+            if frame_bgr is None:
+                continue
+            depth_meters = depth_estimator.estimate_meters(frame_bgr, focal)
+            heatmap = depth_heatmap(depth_meters, args.max_display_meters)
+            cv2.imshow("Depth", np.hstack([heatmap, color_scale(heatmap.shape[0], args.max_display_meters)]))
 
 
 if __name__ == "__main__":
