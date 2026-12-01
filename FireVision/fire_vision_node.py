@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import math
 import os
+from pathlib import Path
 
 # Stops Ultralytics from pip-installing over the Jetson torch and numpy.
 os.environ.setdefault("YOLO_AUTOINSTALL", "false")
@@ -39,7 +40,7 @@ def main():
     if not cam.isOpened():
         log.error(f"Can't open camera {camera}")
         return
-    log.info(f"YOLO {model} on {'GPU' if detector.gpu else 'CPU'}, camera {camera}, confidence >= {conf}")
+    log.info(f"Fire model {Path(model).name} on {'GPU' if detector.gpu else 'CPU'}, camera {camera}, confidence >= {conf}")
 
     frameId, badReads = 0, 0
     try:

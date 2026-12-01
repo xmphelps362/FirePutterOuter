@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "FireVision"))
-from fire_vision import FireDetector, drawBoxes, lowestLitCandle, minConfidence, modelDir, toJson  # noqa: E402
+from fire_vision import FireDetector, drawBoxes, lowestLitCandle, minConfidence, toJson  # noqa: E402
 from windows_webcam import WindowsWebcam  # noqa: E402
 
 depthModelName = "depth-anything/DA3METRIC-LARGE"
@@ -85,18 +85,18 @@ def measure(image, frameId, arrivedAt, detector, depthModel, focalPerWidth, maxD
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Watch tower: candle detection with distances. "
+    parser = argparse.ArgumentParser(description="Watch tower: finds candles and how far away they are. "
                                                  "Prints one JSON line per frame.")
     parser.add_argument("--camera-index", dest="cameraIndex", type=int, default=0)
     parser.add_argument("--horizontal-fov-degrees", dest="fov", type=float, default=65.0)
     parser.add_argument("--confidence", type=float, default=minConfidence)
-    parser.add_argument("--device", default="auto", help="auto, cpu or a GPU index for YOLO")
+    parser.add_argument("--device", default="auto", help="auto, cpu, or a GPU number")
     parser.add_argument("--processing-resolution", dest="resolution", type=int, default=392,
                         help="lower is faster, multiple of 14")
     parser.add_argument("--max-depth-age", dest="maxDepthAge", type=float, default=0.5,
-                        help="drop depth for frames older than this when measured (s)")
+                        help="skip distances for frames older than this many seconds")
     parser.add_argument("--max-display-meters", dest="maxMeters", type=float, default=4.0)
-    parser.add_argument("--send", metavar="HOST:PORT", help="send the nearest lit candle's position over UDP")
+    parser.add_argument("--send", metavar="HOST:PORT", help="send the closest lit candle's position to the Jetson")
     args = parser.parse_args()
     jetson = None
     if args.send:
@@ -104,8 +104,8 @@ def main():
         jetson = (host, int(port))
 
     print("Loading models...")
-    detector = FireDetector(modelDir / "fire.onnx", conf=args.confidence, device=args.device)
-    print(f"YOLO on {'GPU' if detector.gpu else 'CPU'}")
+    detector = FireDetector(Path(__file__).resolve().parent / "fire.onnx", conf=args.confidence, device=args.device)
+    print(f"Fire model on {'GPU' if detector.gpu else 'CPU'}")
     depthModel = DepthModel(args.resolution)
     focalPerWidth = 0.5 / math.tan(math.radians(args.fov) / 2)
     sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

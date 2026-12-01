@@ -18,7 +18,7 @@ def main():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("", port))
     sock.settimeout(0.5)
-    log.info(f"UDP port {port} -> /tower/fire in frame {frame}")
+    log.info(f"Listening for the tower on UDP port {port}, publishing /tower/fire")
     try:
         while rclpy.ok():
             try:
@@ -28,7 +28,7 @@ def main():
             try:
                 x, y, z = (float(v) for v in json.loads(packet)["position"])
             except (ValueError, KeyError, TypeError):
-                log.warn(f"Bad packet: {packet[:80]!r}")
+                log.warn(f"Ignored a bad packet: {packet[:80]!r}")
                 continue
             msg = PoseStamped()
             msg.header.frame_id = frame
