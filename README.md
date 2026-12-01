@@ -21,10 +21,7 @@ source /opt/ros/humble/setup.bash
 python3 ~/FirePutterOuter/FireVision/fire_vision_node.py
 ```
 
-Topics:
-
-- `/robot/fire/bearing` (`Float32`): lowest lit candle, -1 (left) to 1 (right), NaN if none
-- `/robot/fire/detections` (`String`): JSON of every candle
+Publishes `/robot/fire/bearing` (`Float32`): the lowest lit candle, -1 (left) to 1 (right), NaN if none.
 
 Options: `--ros-args -p camera:=/dev/video1 -p confidence:=0.6 -p device:=cpu`
 

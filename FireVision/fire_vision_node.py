@@ -8,9 +8,9 @@ os.environ.setdefault("YOLO_AUTOINSTALL", "false")
 import cv2
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Float32, String
+from std_msgs.msg import Float32
 
-from fire_vision import FireDetector, bearing, lowestLitCandle, minConfidence, modelDir, toJson
+from fire_vision import FireDetector, bearing, lowestLitCandle, minConfidence, modelDir
 
 maxBadReads = 30
 
@@ -42,7 +42,6 @@ def main():
     conf = node.declare_parameter("confidence", minConfidence).value
     camera = node.declare_parameter("camera", "/dev/video0").value
     device = pickDevice(model, node.declare_parameter("device", "auto").value)
-    detectionsPub = node.create_publisher(String, "fire/detections", 10)
     bearingPub = node.create_publisher(Float32, "fire/bearing", 10)
     log = node.get_logger()
 
@@ -64,10 +63,9 @@ def main():
                     break
                 continue
             badReads = 0
-            frame = detector.detect(image, frameId, node.get_clock().now().nanoseconds / 1e9)
+            frame = detector.detect(image, frameId)
             frameId += 1
             target = lowestLitCandle(frame.detections)
-            detectionsPub.publish(String(data=toJson(frame, target)))
             angle = math.nan if target is None else bearing(frame.detections[target], frame.width)
             bearingPub.publish(Float32(data=angle))
     except KeyboardInterrupt:
