@@ -36,7 +36,7 @@ support, and the CPU otherwise.
 Options go after `--ros-args`, e.g. `-p camera:=/dev/video1 -p confidence:=0.6`. `-p model:=<path>` picks another
 model file. `-p calibration:=camera.yaml` undistorts each frame with a ROS camera calibration file made at 640x480.
 
-## Watch tower (Windows laptop with WSL and an NVIDIA GPU)
+## Watch tower
 
 Once, in WSL (Windows also needs Python installed, for the webcam):
 
