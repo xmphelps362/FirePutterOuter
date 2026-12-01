@@ -24,22 +24,34 @@ def openCamera(device):
     return cam
 
 
+def pickDevice(model, device):
+    if device != "auto":
+        return int(device) if device.isdigit() else device
+    import torch
+    gpu = torch.cuda.is_available()
+    if model.endswith(".onnx"):
+        import onnxruntime
+        gpu = gpu and "CUDAExecutionProvider" in onnxruntime.get_available_providers()
+    return 0 if gpu else "cpu"
+
+
 def main():
     rclpy.init()
     node = Node("fire_vision", namespace="robot")
     model = node.declare_parameter("model", str(modelDir / "fire.onnx")).value
     conf = node.declare_parameter("confidence", minConfidence).value
-    device = node.declare_parameter("camera", "/dev/video0").value
+    camera = node.declare_parameter("camera", "/dev/video0").value
+    device = pickDevice(model, node.declare_parameter("device", "auto").value)
     detectionsPub = node.create_publisher(String, "fire/detections", 10)
     bearingPub = node.create_publisher(Float32, "fire/bearing", 10)
     log = node.get_logger()
 
-    detector = FireDetector(model, conf=conf)
-    cam = openCamera(device)
+    detector = FireDetector(model, conf=conf, device=device)
+    cam = openCamera(camera)
     if not cam.isOpened():
-        log.error(f"Can't open camera {device}")
+        log.error(f"Can't open camera {camera}")
         return
-    log.info(f"YOLO {model} on {device}, confidence >= {conf}")
+    log.info(f"YOLO {model} on {'GPU' if device != 'cpu' else 'CPU'}, camera {camera}, confidence >= {conf}")
 
     frameId, badReads = 0, 0
     try:
@@ -48,7 +60,7 @@ def main():
             if not ok:
                 badReads += 1
                 if badReads >= maxBadReads:
-                    log.error(f"Camera {device} stopped sending frames")
+                    log.error(f"Camera {camera} stopped sending frames")
                     break
                 continue
             badReads = 0

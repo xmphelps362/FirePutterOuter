@@ -61,6 +61,25 @@ def heatmap(depth, maxMeters):
     return cv2.applyColorMap((nearness * 255).astype(np.uint8), cv2.COLORMAP_TURBO)
 
 
+def measure(image, frameId, arrivedAt, detector, depthModel, focalPerWidth, maxDepthAge):
+    # arrivedAt is when the frame reached WSL, so camera and transport delay before that isn't counted
+    timestamp = time.time() - (time.monotonic() - arrivedAt)
+    depth = None
+    if time.monotonic() - arrivedAt <= maxDepthAge:
+        try:
+            depth = depthModel.meters(image, focalPerWidth)
+        except Exception as e:
+            print(f"Depth failed: {e!r}", file=sys.stderr)
+    frame = detector.detect(image, frameId, timestamp)
+    if time.monotonic() - arrivedAt > maxDepthAge:
+        depth = None
+    height, width = image.shape[:2]
+    focal = focalPerWidth * width
+    points = [None if depth is None else toPoint(d, boxDepth(d, depth), focal, width, height)
+              for d in frame.detections]
+    return frame, depth, points
+
+
 def main():
     parser = argparse.ArgumentParser(description="Watch tower: candle detection with distances. "
                                                  "Prints one JSON line per frame.")
@@ -70,7 +89,7 @@ def main():
     parser.add_argument("--processing-resolution", dest="resolution", type=int, default=392,
                         help="lower is faster, multiple of 14")
     parser.add_argument("--max-depth-age", dest="maxDepthAge", type=float, default=0.5,
-                        help="skip depth for frames older than this (s)")
+                        help="drop depth for frames older than this when measured (s)")
     parser.add_argument("--max-display-meters", dest="maxMeters", type=float, default=4.0)
     args = parser.parse_args()
 
@@ -85,16 +104,9 @@ def main():
             image, arrivedAt = webcam.newestFrame()
             if image is None:
                 continue
-            height, width = image.shape[:2]
-            focal = focalPerWidth * width
-
-            depth = None
-            if time.monotonic() - arrivedAt <= args.maxDepthAge:
-                depth = depthModel.meters(image, focalPerWidth)
-            frame = detector.detect(image, frameId)
+            frame, depth, points = measure(image, frameId, arrivedAt, detector, depthModel, focalPerWidth,
+                                           args.maxDepthAge)
             frameId += 1
-            points = [None if depth is None else toPoint(d, boxDepth(d, depth), focal, width, height)
-                      for d in frame.detections]
             distances = [None if p is None else round(math.hypot(*p), 3) for p in points]
             print(toJson(frame, nearestLitCandle(frame.detections, distances), distance=distances,
                          position=[None if p is None else [round(v, 3) for v in p] for p in points]), flush=True)
