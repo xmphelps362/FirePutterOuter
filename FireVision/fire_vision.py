@@ -4,8 +4,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
-import numpy as np
-import yaml
 
 modelDir = Path(__file__).resolve().parent
 minConfidence = 0.75
@@ -47,26 +45,6 @@ class FireDetector:
                       for box, conf, cls in zip(boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.cls.tolist())]
         height, width = image.shape[:2]
         return Frame(frameId, time.time() if timestamp is None else timestamp, width, height, detections)
-
-
-class Rectifier:
-    def __init__(self, cameraMatrix, distortion, width, height):
-        self.size = (width, height)
-        self.cameraMatrix, _ = cv2.getOptimalNewCameraMatrix(cameraMatrix, distortion, self.size, 0)
-        self.maps = cv2.initUndistortRectifyMap(cameraMatrix, distortion, None, self.cameraMatrix, self.size,
-                                                cv2.CV_16SC2)
-
-    def rectify(self, image):
-        if image.shape[1::-1] != self.size:
-            raise ValueError(f"Calibrated at {self.size[0]}x{self.size[1]}, got {image.shape[1]}x{image.shape[0]}.")
-        return cv2.remap(image, *self.maps, cv2.INTER_LINEAR)
-
-
-def loadCalibration(path):
-    calib = yaml.safe_load(Path(path).read_text())
-    cameraMatrix = np.reshape(calib["camera_matrix"]["data"], (3, 3))
-    distortion = np.array(calib["distortion_coefficients"]["data"], dtype=float)
-    return Rectifier(cameraMatrix, distortion, calib["image_width"], calib["image_height"])
 
 
 def bearing(detection, width):

@@ -10,7 +10,7 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32, String
 
-from fire_vision import FireDetector, bearing, loadCalibration, lowestLitCandle, minConfidence, modelDir, toJson
+from fire_vision import FireDetector, bearing, lowestLitCandle, minConfidence, modelDir, toJson
 
 maxBadReads = 30
 
@@ -30,13 +30,11 @@ def main():
     model = node.declare_parameter("model", str(modelDir / "fire.onnx")).value
     conf = node.declare_parameter("confidence", minConfidence).value
     device = node.declare_parameter("camera", "/dev/video0").value
-    calibration = node.declare_parameter("calibration", "").value
     detectionsPub = node.create_publisher(String, "fire/detections", 10)
     bearingPub = node.create_publisher(Float32, "fire/bearing", 10)
     log = node.get_logger()
 
     detector = FireDetector(model, conf=conf)
-    rectifier = loadCalibration(calibration) if calibration else None
     cam = openCamera(device)
     if not cam.isOpened():
         log.error(f"Can't open camera {device}")
@@ -54,8 +52,6 @@ def main():
                     break
                 continue
             badReads = 0
-            if rectifier:
-                image = rectifier.rectify(image)
             frame = detector.detect(image, frameId, node.get_clock().now().nanoseconds / 1e9)
             frameId += 1
             target = lowestLitCandle(frame.detections)

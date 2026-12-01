@@ -11,8 +11,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "FireVision"))
-from fire_vision import (FireDetector, drawBoxes, loadCalibration, lowestLitCandle, minConfidence,  # noqa: E402
-                         modelDir, toJson)
+from fire_vision import FireDetector, drawBoxes, lowestLitCandle, minConfidence, modelDir, toJson  # noqa: E402
 from windows_webcam import WindowsWebcam  # noqa: E402
 
 depthModelName = "depth-anything/DA3METRIC-LARGE"
@@ -44,13 +43,12 @@ def boxDepth(detection, depth):
     return float(np.median(middle)) if middle.size else math.nan
 
 
-def toPoint(detection, distance, cameraMatrix):
+def toPoint(detection, distance, focal, width, height):
     # x right, y down, z forward, in meters
     if not math.isfinite(distance):
         return None
-    (fx, _, cx), (_, fy, cy) = cameraMatrix[:2]
     u, v = detection.center
-    return (u - cx) * distance / fx, (v - cy) * distance / fy, distance
+    return (u - width / 2) * distance / focal, (v - height / 2) * distance / focal, distance
 
 
 def nearestLitCandle(detections, distances):
@@ -67,9 +65,7 @@ def main():
     parser = argparse.ArgumentParser(description="Watch tower: candle detection with distances. "
                                                  "Prints one JSON line per frame.")
     parser.add_argument("--camera-index", dest="cameraIndex", type=int, default=0)
-    parser.add_argument("--calibration", help="YAML from calibrate_camera.py")
-    parser.add_argument("--horizontal-fov-degrees", dest="fov", type=float, default=65.0,
-                        help="used without --calibration")
+    parser.add_argument("--horizontal-fov-degrees", dest="fov", type=float, default=65.0)
     parser.add_argument("--confidence", type=float, default=minConfidence)
     parser.add_argument("--processing-resolution", dest="resolution", type=int, default=392,
                         help="lower is faster, multiple of 14")
@@ -79,7 +75,6 @@ def main():
     args = parser.parse_args()
 
     print("Loading models...")
-    rectifier = loadCalibration(args.calibration) if args.calibration else None
     detector = FireDetector(modelDir / "fire.pt", conf=args.confidence)
     depthModel = DepthModel(args.resolution)
     focalPerWidth = 0.5 / math.tan(math.radians(args.fov) / 2)
@@ -90,19 +85,15 @@ def main():
             image, arrivedAt = webcam.newestFrame()
             if image is None:
                 continue
-            if rectifier:
-                image = rectifier.rectify(image)
             height, width = image.shape[:2]
             focal = focalPerWidth * width
-            cameraMatrix = rectifier.cameraMatrix if rectifier else np.array(
-                [[focal, 0, width / 2], [0, focal, height / 2], [0, 0, 1]])
 
             depth = None
             if time.monotonic() - arrivedAt <= args.maxDepthAge:
-                depth = depthModel.meters(image, cameraMatrix[0, 0] / width)
+                depth = depthModel.meters(image, focalPerWidth)
             frame = detector.detect(image, frameId)
             frameId += 1
-            points = [None if depth is None else toPoint(d, boxDepth(d, depth), cameraMatrix)
+            points = [None if depth is None else toPoint(d, boxDepth(d, depth), focal, width, height)
                       for d in frame.detections]
             distances = [None if p is None else round(math.hypot(*p), 3) for p in points]
             print(toJson(frame, nearestLitCandle(frame.detections, distances), distance=distances,

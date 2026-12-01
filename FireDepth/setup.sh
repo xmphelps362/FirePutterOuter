@@ -10,7 +10,7 @@ command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh; e
 [ -d "$VIRTUAL_ENV" ] || uv venv --python 3.12 "$VIRTUAL_ENV"
 uv pip install torch torchvision xformers
 uv pip install -e "$DIR/depth-anything-3"
-uv pip install opencv-python "numpy<2" addict pyyaml ultralytics==8.4.208
+uv pip install opencv-python "numpy<2" addict ultralytics==8.4.208
 # The webcam is read by Windows Python, which can't start in a WSL folder.
 (cd /mnt/c && py.exe -m pip install --user opencv-python)
 echo "Done. Run: $VIRTUAL_ENV/bin/python $DIR/fire_depth.py"
