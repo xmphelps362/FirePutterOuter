@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 modelDir = Path(__file__).resolve().parent
 minConfidence = 0.75
@@ -32,11 +33,22 @@ class Frame:
 
 
 class FireDetector:
-    def __init__(self, modelPath, conf=minConfidence, imgsz=640, device=0):
+    def __init__(self, modelPath, conf=minConfidence, imgsz=640, device="auto"):
+        import torch
         from ultralytics import YOLO
 
+        onnx = str(modelPath).endswith(".onnx")
+        if onnx:
+            import onnxruntime
+            getattr(onnxruntime, "preload_dlls", lambda: None)()
+        if device == "auto":
+            device = 0 if torch.cuda.is_available() else "cpu"
         self.model = YOLO(str(modelPath), task="detect")
-        self.conf, self.imgsz, self.device = conf, imgsz, device
+        self.conf, self.imgsz = conf, imgsz
+        self.device = int(device) if str(device).isdigit() else device
+        self.detect(np.zeros((imgsz, imgsz, 3), np.uint8), -1)
+        backend = self.model.predictor.model
+        self.gpu = "CUDAExecutionProvider" in backend.session.get_providers() if onnx else self.device != "cpu"
 
     def detect(self, image, frameId, timestamp=None):
         result = self.model.predict(image, imgsz=self.imgsz, conf=self.conf, device=self.device, verbose=False)[0]

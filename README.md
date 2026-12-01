@@ -11,8 +11,8 @@ git clone https://github.com/xmphelps362/FirePutterOuter.git ~/FirePutterOuter
 pip install ultralytics==8.4.208 onnx onnxruntime
 ```
 
-For GPU, the container needs CUDA PyTorch and the Jetson `onnxruntime-gpu` build instead of `onnxruntime`. The
-node logs whether it is on the GPU or CPU.
+Uses `FireVision/robot.onnx`, trained on photos from the robot's camera height. For GPU, the container needs CUDA
+PyTorch and the Jetson `onnxruntime-gpu` build instead of `onnxruntime`. The node logs whether it is on the GPU or CPU.
 
 Run:
 
@@ -40,7 +40,8 @@ Run:
 ~/FirePutterOuter/FireDepth/.venv/bin/python ~/FirePutterOuter/FireDepth/fire_depth.py
 ```
 
-Esc quits. Prints JSON per frame with each candle's `distance` in meters.
+Esc quits. Prints JSON per frame with each candle's `distance` in meters. Uses `FireVision/fire.onnx` on the GPU
+if there is one, otherwise the CPU (`--device cpu` forces CPU).
 
 To send the nearest lit candle to the Jetson, add `--send JETSON_IP:5005`. Each UDP packet is
 `{"position": [x, y, z]}` in meters from the tower camera: x right, y down, z forward.

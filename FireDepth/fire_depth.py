@@ -26,8 +26,10 @@ class DepthModel:
         import torch
         from depth_anything_3.api import DepthAnything3
 
-        self.model = DepthAnything3.from_pretrained(depthModelName).to("cuda")
-        self.model.model.backbone.to(torch.bfloat16)
+        gpu = torch.cuda.is_available()
+        self.model = DepthAnything3.from_pretrained(depthModelName).to("cuda" if gpu else "cpu")
+        if gpu:
+            self.model.model.backbone.to(torch.bfloat16)
         self.resolution = resolution
 
     def meters(self, image, focalPerWidth):
@@ -88,6 +90,7 @@ def main():
     parser.add_argument("--camera-index", dest="cameraIndex", type=int, default=0)
     parser.add_argument("--horizontal-fov-degrees", dest="fov", type=float, default=65.0)
     parser.add_argument("--confidence", type=float, default=minConfidence)
+    parser.add_argument("--device", default="auto", help="auto, cpu or a GPU index for YOLO")
     parser.add_argument("--processing-resolution", dest="resolution", type=int, default=392,
                         help="lower is faster, multiple of 14")
     parser.add_argument("--max-depth-age", dest="maxDepthAge", type=float, default=0.5,
@@ -101,7 +104,8 @@ def main():
         jetson = (host, int(port))
 
     print("Loading models...")
-    detector = FireDetector(modelDir / "fire.pt", conf=args.confidence)
+    detector = FireDetector(modelDir / "fire.onnx", conf=args.confidence, device=args.device)
+    print(f"YOLO on {'GPU' if detector.gpu else 'CPU'}")
     depthModel = DepthModel(args.resolution)
     focalPerWidth = 0.5 / math.tan(math.radians(args.fov) / 2)
     sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
