@@ -1,6 +1,7 @@
 # FirePutterOuter
 
-Lit and unlit candle detection for the TurtleBot. Detections under 75% confidence are ignored.
+Candle detection for the TurtleBot. The tower finds lit and unlit candles; the robot only finds lit ones. Detections
+under 75% confidence are ignored.
 
 | Part | Runs on | Folder | Model | Output |
 |---|---|---|---|---|
